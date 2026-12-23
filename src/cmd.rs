@@ -179,7 +179,7 @@ impl Clavy {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[expect(clippy::too_many_lines)]
 fn launch<S: AsRef<str>>(detect_popup: impl IntoIterator<Item = S>) -> Result<()> {
     const NOTIF_NAME_LVL: Level = Level::DEBUG;
     let activation_signal = |notif: &NSNotification, bundle_id: Retained<NSString>| {
