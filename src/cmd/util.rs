@@ -1,4 +1,4 @@
-use std::{convert::Infallible, str::FromStr};
+use std::str::FromStr;
 
 /// A simple wrapper around `bool` that treats certain values as falsey when
 /// parsing from a string.
@@ -6,7 +6,7 @@ use std::{convert::Infallible, str::FromStr};
 pub struct FalseyBool(pub bool);
 
 impl FromStr for FalseyBool {
-    type Err = Infallible;
+    type Err = !;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let has_no = ["n", "no", "f", "false", "off", "0"]
