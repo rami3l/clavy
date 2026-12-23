@@ -2,6 +2,7 @@ mod util;
 
 use std::{env, str::FromStr};
 
+use bpaf::{Args, Bpaf};
 use clavy::{
     error::{Error, Result},
     observer::{
@@ -28,7 +29,6 @@ use objc2_core_foundation::CFRunLoop;
 use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSNumber, NSString};
 use smol::channel;
 use tracing::{Level, debug, event, event_enabled, info, warn};
-use usage_rs::{Cli, Run, Subcommands, complete::Shell};
 
 use self::util::FalseyBool;
 use crate::_built::GIT_VERSION;
@@ -39,59 +39,98 @@ const VERSION: &str = match GIT_VERSION {
     None => env!("CARGO_PKG_VERSION"),
 };
 
-#[derive(Clone, Debug, Cli)]
-#[usage(version = VERSION, about, completion)]
+/// An input source switching daemon for macOS.
+#[derive(Clone, Debug, Bpaf)]
+#[bpaf(options, version(VERSION))]
 pub struct Clavy {
-    #[usage(subcommand)]
-    subcmd: Option<Subcmd>,
+    #[bpaf(external)]
+    no_color: NoColor,
 
-    /// Do not use colors in output
-    #[usage(long, env, value_optional, default_missing = "true")]
-    no_color: Option<FalseyBool>,
-
-    /// Comma-separated list of bundle IDs to detect popup windows from
-    #[usage(long, env = "CLAVY_DETECT_POPUP", delimiter = ',')]
+    /// Comma-separated bundle IDs to detect popup windows for.
+    #[bpaf(
+        long,
+        env("CLAVY_DETECT_POPUP"),
+        argument("BUNDLE_IDS"),
+        parse(|s| Ok::<Vec<_>, !>(s.split(',').map(str::to_owned).collect())),
+        many,
+        map(|nested| nested.into_iter().flatten().collect()),
+    )]
     detect_popup: Vec<String>,
+
+    #[bpaf(external)]
+    subcmd: Subcmd,
 }
 
-#[derive(Default, Clone, Debug, Subcommands)]
+#[derive(Clone, Copy, Debug, Bpaf)]
+pub enum NoColor {
+    // NOTE: We place the variant with `env()` first so that it becomes the
+    // default when the env var is set without an explicit CLI flag.
+    Value {
+        /// Do not use colors in terminal output.
+        #[bpaf(long, env("NO_COLOR"), argument("BOOL"), adjacent)]
+        no_color: FalseyBool,
+    },
+    Switch {
+        /// Do not use colors in terminal output.
+        #[bpaf(long)]
+        no_color: bool,
+    },
+}
+
+impl From<NoColor> for bool {
+    fn from(nc: NoColor) -> Self {
+        match nc {
+            NoColor::Value { no_color } => no_color.0,
+            NoColor::Switch { no_color } => no_color,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Bpaf)]
+#[bpaf(fallback(Subcmd::Launch))]
 pub enum Subcmd {
-    /// Launch the daemon directly in the console
-    #[default]
+    /// Launch the daemon directly in the console.
+    #[bpaf(command)]
     Launch,
 
-    /// Install the service
+    /// Install the service.
+    #[bpaf(command)]
     Install,
 
-    /// Uninstall the service
+    /// Uninstall the service.
+    #[bpaf(command)]
     Uninstall,
 
-    /// Reinstall the service
+    /// Reinstall the service.
+    #[bpaf(command)]
     Reinstall,
 
-    /// Start the service
+    /// Start the service.
+    #[bpaf(command)]
     Start,
 
-    /// Stop the service
+    /// Stop the service.
+    #[bpaf(command)]
     Stop,
 
-    /// Restart the service
+    /// Restart the service.
+    #[bpaf(command)]
     Restart,
 
-    /// Print the shell completion script
+    /// Print the shell completion script.
+    #[bpaf(command)]
     Completion {
-        /// The shell to generate the completion script for
+        /// Shell to generate the completion script for.
+        #[bpaf(positional)]
         shell: String,
     },
 }
 
-impl Run for Clavy {
-    type Output = Result<()>;
-
-    fn run(self) -> Self::Output {
+impl Clavy {
+    pub fn dispatch(self) -> Result<()> {
         tracing_subscriber::fmt()
             .compact()
-            .with_ansi(!self.no_color.map_or_default(|b| b.0))
+            .with_ansi(!bool::from(self.no_color))
             .with_max_level(
                 env::var_os("RUST_LOG")
                     .and_then(|s| Level::from_str(&s.to_string_lossy()).ok())
@@ -111,7 +150,7 @@ impl Run for Clavy {
         let detect_popup = &self.detect_popup;
         let service = || Service::try_new(service::ID, detect_popup);
 
-        match self.subcmd.unwrap_or_default() {
+        match self.subcmd {
             Subcmd::Launch => match launch(detect_popup) {
                 Ok(()) => (),
                 // HACK: Exit with code 0 if the error is
@@ -130,10 +169,10 @@ impl Run for Clavy {
             Subcmd::Stop => service()?.stop()?,
             Subcmd::Restart => service()?.restart()?,
             Subcmd::Completion { shell } => {
-                let Some(shell) = Shell::from_name(&shell) else {
-                    return Err(Error::InvalidInput(format!("unsupported shell `{shell}`")));
-                };
-                print!("{}", Self::completion_script(shell));
+                let arg = format!("--bpaf-complete-style-{}", shell.to_ascii_lowercase());
+                clavy()
+                    .run_inner(Args::from(&[arg][..]).set_name("clavy"))
+                    .map_err(|_| Error::InvalidInput(format!("unsupported shell `{shell}`")))?;
             }
         }
         Ok(())

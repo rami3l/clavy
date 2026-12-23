@@ -1,8 +1,7 @@
 use clavy::error::Result;
 use embed_plist::embed_info_plist;
-use usage_rs::Run;
 
-use crate::cmd::Clavy;
+use crate::cmd::clavy;
 
 mod cmd;
 
@@ -13,5 +12,5 @@ mod _built {
 embed_info_plist!("../assets/Info.plist");
 
 fn main() -> Result<()> {
-    Clavy::parse().run()
+    clavy().run().dispatch()
 }
