@@ -34,9 +34,8 @@ pub fn exe_path() -> Option<PathBuf> {
 
     let mut path_buf = [0_u8; 4096];
 
-    #[allow(clippy::cast_possible_truncation)]
+    #[expect(clippy::cast_possible_truncation)]
     let mut path_buf_size = path_buf.len() as u32;
-    #[allow(clippy::used_underscore_items)]
     let path = unsafe { _NSGetExecutablePath(path_buf.as_mut_ptr(), &raw mut path_buf_size) == 0 }
         .then(|| CStr::from_bytes_until_nul(&path_buf).ok())??;
     Some(OsStr::from_bytes(path.to_bytes()).into())
