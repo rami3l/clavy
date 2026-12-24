@@ -1,8 +1,6 @@
-mod util;
-
 use std::{env, str::FromStr};
 
-use bpaf::{Args, Bpaf};
+use bpaf::{Args, Bpaf, Parser};
 use clavy::{
     error::{Error, Result},
     observer::{
@@ -30,7 +28,6 @@ use objc2_foundation::{NSDistributedNotificationCenter, NSNotification, NSNumber
 use smol::channel;
 use tracing::{Level, debug, event, event_enabled, info, warn};
 
-use self::util::FalseyBool;
 use crate::_built::GIT_VERSION;
 
 // TODO: Replace this with `.unwrap_or()` when it's available in `const`.
@@ -44,7 +41,7 @@ const VERSION: &str = match GIT_VERSION {
 #[bpaf(options, version(VERSION))]
 pub struct Clavy {
     #[bpaf(external)]
-    no_color: NoColor,
+    no_color: bool,
 
     /// Comma-separated bundle IDs to detect popup windows for.
     #[bpaf(
@@ -61,29 +58,23 @@ pub struct Clavy {
     subcmd: Subcmd,
 }
 
-#[derive(Clone, Copy, Debug, Bpaf)]
-pub enum NoColor {
+fn no_color() -> impl Parser<bool> {
+    let flag = bpaf::long("no-color").help("Do not use colors in terminal output.");
+
     // NOTE: We place the variant with `env()` first so that it becomes the
     // default when the env var is set without an explicit CLI flag.
-    Value {
-        /// Do not use colors in terminal output.
-        #[bpaf(long, env("NO_COLOR"), argument("BOOL"), adjacent)]
-        no_color: FalseyBool,
-    },
-    Switch {
-        /// Do not use colors in terminal output.
-        #[bpaf(long)]
-        no_color: bool,
-    },
-}
+    let arg = flag
+        .clone()
+        .env("NO_COLOR")
+        .argument::<String>("BOOL")
+        .adjacent()
+        .map(|mut s| {
+            s.make_ascii_lowercase();
+            !["n", "no", "f", "false", "off", "0"].contains(&&*s)
+        });
 
-impl From<NoColor> for bool {
-    fn from(nc: NoColor) -> Self {
-        match nc {
-            NoColor::Value { no_color } => no_color.0,
-            NoColor::Switch { no_color } => no_color,
-        }
-    }
+    let switch = flag.switch();
+    bpaf::construct!([arg, switch])
 }
 
 #[derive(Clone, Debug, Bpaf)]
@@ -130,7 +121,7 @@ impl Clavy {
     pub fn dispatch(self) -> Result<()> {
         tracing_subscriber::fmt()
             .compact()
-            .with_ansi(!bool::from(self.no_color))
+            .with_ansi(!self.no_color)
             .with_max_level(
                 env::var_os("RUST_LOG")
                     .and_then(|s| Level::from_str(&s.to_string_lossy()).ok())
@@ -331,14 +322,12 @@ fn launch<S: AsRef<str>>(detect_popup: impl IntoIterator<Item = S>) -> Result<()
 
 #[cfg(test)]
 mod tests {
-    use bpaf::Parser;
-
     use super::*;
 
     #[test]
     fn parse_no_color() -> Result<(), bpaf::ParseFailure> {
         let parser = no_color().to_options();
-        let parse = |args| parser.run_inner(args).map(Into::into);
+        let parse = |args| parser.run_inner(args);
 
         assert!(parse(&["--no-color"])?);
         assert!(parse(&["--no-color=yes"])?);
