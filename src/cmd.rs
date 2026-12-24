@@ -328,3 +328,24 @@ fn launch<S: AsRef<str>>(detect_popup: impl IntoIterator<Item = S>) -> Result<()
     CFRunLoop::run();
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use bpaf::Parser;
+
+    use super::*;
+
+    #[test]
+    fn parse_no_color() -> Result<(), bpaf::ParseFailure> {
+        let parser = no_color().to_options();
+        let parse = |args| parser.run_inner(args).map(Into::into);
+
+        assert!(parse(&["--no-color"])?);
+        assert!(parse(&["--no-color=yes"])?);
+        assert!(parse(&["--no-color=potato"])?);
+        assert!(!parse(&["--no-color=no"])?);
+        assert!(!parse(&["--no-color=f"])?);
+
+        Ok(())
+    }
+}
